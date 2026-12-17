@@ -32,9 +32,26 @@ const find = id => S.entries.find(e => e.id === id);
 const isBlank = e => !e.title.trim() && !e.body.trim() && !e.clips.length;
 const haystack = e => [e.title, e.body, e.tags.join(' '), ...e.clips.map(c => c.transcript || '')].join(' ').toLowerCase();
 
-function newEntry() {
+/** The past day new entries should be dated, or null for now. Set by picking a past day on the calendar. */
+const backDay = () => (S.day && S.day < dayKey(Date.now()) ? S.day : null);
+const dayLabel = (k, opts = { weekday: 'long', month: 'long', day: 'numeric' }) => new Date(k + 'T12:00').toLocaleDateString([], opts);
+/** A new entry, dated now or, for a past day, at the current time of day on that day. */
+function newEntry(day = null) {
   const now = Date.now();
-  return { id: uid(), createdAt: now, updatedAt: now, title: '', body: '', mood: null, tags: [], clips: [] };
+  let at = now;
+  if (day) {
+    const [y, m, d] = day.split('-').map(Number), t = new Date();
+    at = Math.min(now, new Date(y, m - 1, d, t.getHours(), t.getMinutes()).getTime());
+  }
+  return { id: uid(), createdAt: at, updatedAt: now, title: '', body: '', mood: null, tags: [], clips: [] };
+}
+/** Show on the Record button which day new entries will be dated. */
+function renderRecordTarget() {
+  const day = backDay(), b = $('#btnRecordNew');
+  b.classList.toggle('past', !!day);
+  $('#recBigTitle').textContent = day ? `Record for ${dayLabel(day, { month: 'short', day: 'numeric' })}` : 'Record an entry';
+  $('#recBigSub').textContent = day ? `Saved as ${dayLabel(day)}` : "Speak, and it's saved with a transcript";
+  $('#btnWriteNew').setAttribute('aria-label', day ? `Write an entry for ${dayLabel(day)}` : 'Write an entry');
 }
 async function save(e) {
   e.updatedAt = Date.now();
@@ -81,11 +98,18 @@ function renderList() {
       <span style="text-align:right"><time>${fmtTime(e.createdAt)}</time>${e.clips.length ? `<br><span class="vn"><svg><use href="#i-mic"/></svg>${fmtDur(dur)}</span>` : ''}</span>
     </button></li>`;
   }
-  if (!items.length) html = `<li class="list-empty">${S.entries.length ? 'No entries match.' : 'No entries yet. Record or write your first one.'}</li>`;
+  if (!items.length) {
+    const day = S.day && !S.q.trim() ? S.day : null;
+    html = `<li class="list-empty">${day
+      ? (day > dayKey(Date.now()) ? `${esc(dayLabel(day))} hasn't happened yet.`
+        : `Nothing on ${esc(dayLabel(day))} yet. <button data-new="rec">Record</button> or <button data-new="write">write</button> an entry for that day.`)
+      : S.entries.length ? 'No entries match.' : 'No entries yet. Record or write your first one.'}</li>`;
+  }
   $('#list').innerHTML = html;
   const chip = $('#filterChip');
   chip.hidden = !S.day;
-  if (S.day) chip.innerHTML = `<span>Showing ${esc(new Date(S.day + 'T12:00').toLocaleDateString([], { month: 'long', day: 'numeric' }))}</span><button id="clearDay">Show all</button>`;
+  if (S.day) chip.innerHTML = `<span>Showing ${esc(dayLabel(S.day, { month: 'long', day: 'numeric' }))}</span><button id="clearDay">Show all</button>`;
+  renderRecordTarget();
 }
 function renderCal() {
   const m = S.month, y = m.getFullYear(), mo = m.getMonth();
@@ -103,7 +127,7 @@ function renderCal() {
     const avg = moods.length ? Math.round(moods.reduce((a, b) => a + b, 0) / moods.length) : 0;
     const c = avg ? MOODS[avg - 1].c : 'var(--red)';
     const cls = ['day', list ? 'has' : '', k === today ? 'today' : '', k > today ? 'future' : '', k === S.day ? 'sel' : ''].join(' ');
-    html += `<button class="${cls}" data-day="${k}" style="--c:${c}" aria-label="${k}${list ? `, ${list.length} entr${list.length > 1 ? 'ies' : 'y'}` : ''}">${d}</button>`;
+    html += `<button class="${cls}"${k > today ? ' disabled' : ''} data-day="${k}" style="--c:${c}" aria-label="${k}${list ? `, ${list.length} entr${list.length > 1 ? 'ies' : 'y'}` : ''}">${d}</button>`;
   }
   $('#calGrid').innerHTML = html;
   // streak: consecutive days with an entry, ending today or yesterday
@@ -131,6 +155,7 @@ function openEntry(id, { push = true } = {}) {
   $('#app').classList.toggle('open', !!e);
   if (e) {
     $('#edDate').textContent = fmtLong(e.createdAt);
+    $('#edDate').hidden = false; $('#edWhen').hidden = true;
     $('#edTitle').value = e.title;
     $('#edBody').value = e.body;
     $('#saved').textContent = '';
@@ -310,6 +335,8 @@ async function openRecorder(targetId) {
   if (!canRecord) return toast("This browser can't record audio. Try Chrome, Edge, Safari or Firefox.");
   stopPlayback(); stopDictation();
   S.recTarget = targetId || null;
+  S.recDay = targetId ? null : backDay();
+  $('#recTitle').textContent = S.recDay ? `Recording for ${dayLabel(S.recDay, { weekday: 'short', month: 'short', day: 'numeric' })}` : 'Recording';
   recFinal = ''; recPartial = ''; paintTranscript();
   $('#recTime').textContent = '0:00';
   $('#recNote').textContent = txOK ? '' : noSpeechReason();
@@ -356,7 +383,7 @@ async function finishRecording(keep) {
   const clipId = uid();
   await db.putAudio(clipId, await blob.arrayBuffer(), blob.type);
   let e = S.recTarget && find(S.recTarget);
-  if (!e) { e = newEntry(); S.entries.push(e); }
+  if (!e) { e = newEntry(S.recDay); S.entries.push(e); }
   e.clips.push({ id: clipId, createdAt: Date.now(), duration, peaks, transcript, mime: blob.type });
   if (transcript && !e.body.trim()) e.body = transcript;
   await save(e);
@@ -467,10 +494,42 @@ function bind() {
   $('#btnRecordNew').onclick = () => openRecorder(null);
   $('#btnRecordEmpty').onclick = () => openRecorder(null);
   $('#btnRecordInto').onclick = () => openRecorder(S.cur);
-  const write = async () => { const e = newEntry(); S.entries.push(e); await db.putEntry(e); renderSide(); openEntry(e.id); $('#edTitle').focus(); };
+  const write = async () => { const e = newEntry(backDay()); S.entries.push(e); await db.putEntry(e); renderSide(); openEntry(e.id); $('#edTitle').focus(); };
   $('#btnWriteNew').onclick = write; $('#btnWriteEmpty').onclick = write;
 
-  $('#list').onclick = ev => { const b = ev.target.closest('.item'); if (b) openEntry(b.dataset.id); };
+  $('#list').onclick = ev => {
+    const n = ev.target.closest('[data-new]');
+    if (n) return n.dataset.new === 'rec' ? openRecorder(null) : write();
+    const b = ev.target.closest('.item'); if (b) openEntry(b.dataset.id);
+  };
+  // Change an entry's date and time (never into the future).
+  const localInput = t => { const d = new Date(t); return `${dayKey(t)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  $('#edDate').onclick = () => {
+    const e = find(S.cur); if (!e) return;
+    const w = $('#edWhen');
+    w.max = localInput(Date.now()); w.value = localInput(e.createdAt);
+    $('#edDate').hidden = true; w.hidden = false; w.focus();
+    try { w.showPicker?.(); } catch { /* needs a user gesture on some browsers */ }
+  };
+  const applyWhen = async () => {
+    const e = find(S.cur), w = $('#edWhen');
+    if (!e || w.hidden) return;
+    const t = w.value ? new Date(w.value).getTime() : NaN; // "YYYY-MM-DDTHH:MM" parses as local time
+    w.hidden = true; $('#edDate').hidden = false;
+    if (!isFinite(t) || t === e.createdAt) return;
+    if (t > Date.now()) return toast("An entry can't be dated in the future.");
+    e.createdAt = t;
+    $('#edDate').textContent = fmtLong(t);
+    if (S.day && S.day !== dayKey(t)) S.day = dayKey(t);
+    S.month = new Date(new Date(t).getFullYear(), new Date(t).getMonth(), 1);
+    await save(e);
+    toast(`Moved to ${dayLabel(dayKey(t))}`);
+  };
+  $('#edWhen').onblur = applyWhen;
+  $('#edWhen').onkeydown = ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); applyWhen(); }
+    if (ev.key === 'Escape') { ev.stopPropagation(); $('#edWhen').hidden = true; $('#edDate').hidden = false; }
+  };
   $('#filterChip').onclick = ev => { if (ev.target.id === 'clearDay') { S.day = null; renderSide(); } };
   $('#calGrid').onclick = ev => {
     const b = ev.target.closest('.day[data-day]'); if (!b) return;

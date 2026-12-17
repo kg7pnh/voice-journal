@@ -41,7 +41,7 @@
     </header>
 
     <div class="actions">
-      <button class="rec-big" id="btnRecordNew"><span class="dot"><svg><use href="#i-mic"/></svg></span><span><b>Record an entry</b><small>Speak, and it's saved with a transcript</small></span></button>
+      <button class="rec-big" id="btnRecordNew"><span class="dot"><svg><use href="#i-mic"/></svg></span><span><b id="recBigTitle">Record an entry</b><small id="recBigSub">Speak, and it's saved with a transcript</small></span></button>
       <button class="write-btn" id="btnWriteNew"><svg><use href="#i-plus"/></svg>Write</button>
     </div>
 
@@ -81,7 +81,8 @@
     <article class="editor" id="editor" hidden>
       <header class="ed-head">
         <button class="icon-btn back" id="btnBack" aria-label="Back to entries"><svg><use href="#i-back"/></svg></button>
-        <time id="edDate"></time>
+        <button class="ed-date" id="edDate" aria-label="Change date and time" title="Change date and time"></button>
+        <input type="datetime-local" id="edWhen" class="ed-when" aria-label="Entry date and time" hidden>
         <span class="saved" id="saved" aria-live="polite"></span>
         <button class="icon-btn" id="btnDelete" aria-label="Delete entry"><svg><use href="#i-trash"/></svg></button>
       </header>

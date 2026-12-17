@@ -10,6 +10,8 @@ Mac, Windows, Linux, Android and iPhone/iPad. Entries and recordings are stored 
 - **Dictate:** speak straight into an entry's text without saving any audio.
 - **Organising:** title, text, mood (Rough → Great), and tags for each entry.
 - **Calendar:** each day you wrote is filled in and coloured by mood, with a streak counter. Tap a day to filter the list.
+- **Past entries:** tap a past day on the calendar, and Record and Write create entries dated that day. Any entry's date and
+  time can be changed by tapping the date at the top of the entry (never into the future).
 - **Search:** covers titles, text, tags and transcripts.
 - **Undo:** deleting an entry or a voice note can be undone.
 - **Backup and restore:** export everything, audio included, to a single `.json` file, and import it on another device.
